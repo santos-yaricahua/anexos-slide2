@@ -1,0 +1,68 @@
+import os, sys, io, json, shutil, tempfile, zipfile, glob
+import streamlit as st, pandas as pd
+sys.path.insert(0, os.path.dirname(__file__))
+import process, anexgen
+
+HERE = os.path.dirname(__file__); DEF = HERE
+st.set_page_config(page_title='Anexos de estabilidad - Slide2', layout='wide')
+st.title('Generador de anexos de estabilidad física de taludes')
+
+if 'work' not in st.session_state: st.session_state.work = tempfile.mkdtemp(prefix='anexos_')
+W = st.session_state.work
+
+with st.sidebar:
+    st.header('1. Agente local')
+    st.caption('Ejecútalo en el equipo con Slide2: elige los modelos .slmd y genera un paquete .zip.')
+    st.download_button('Descargar agente (agente.py)', open(os.path.join(HERE, 'agente.py'), 'rb').read(), 'agente.py')
+    st.code('python agente.py', language=None)
+    st.caption('Usa el Python de Rocscience (con Slide2Scripting). Instala solo lo que falte (pywinauto, pillow).')
+    if st.button('Terminar sesión y borrar datos'):
+        shutil.rmtree(W, ignore_errors=True); st.session_state.clear(); st.rerun()
+
+st.subheader('2. Formatos')
+c1, c2 = st.columns(2)
+with c1:
+    tipo = st.radio('Plantilla del anexo', ['Operación', 'Cierre', 'Subir otra'], horizontal=True)
+    up_t = st.file_uploader('Plantilla .docx', type='docx') if tipo == 'Subir otra' else None
+with c2:
+    mat_opt = st.radio('Tabla de materiales', ['Anddes (por defecto)', 'Subir otra'], horizontal=True)
+    up_m = st.file_uploader('Materiales .xlsx', type='xlsx') if mat_opt == 'Subir otra' else None
+titulo = st.text_input('Título del anexo', 'Análisis de estabilidad de taludes')
+
+st.subheader('3. Paquete del agente')
+ups = st.file_uploader('Paquete(s) .zip generados por el agente', type='zip', accept_multiple_files=True)
+sections = {}
+for u in ups or []:
+    d = os.path.join(W, 'pk_' + os.path.splitext(u.name)[0]); 
+    if not os.path.isdir(d):
+        os.makedirs(d); zipfile.ZipFile(io.BytesIO(u.getvalue())).extractall(d)
+    for dj in glob.glob(os.path.join(d, '*', 'data.json')):
+        sec = os.path.basename(os.path.dirname(dj))
+        sections[sec] = dict(data=json.load(open(dj, encoding='utf8')), img_dir=os.path.join(os.path.dirname(dj), 'img'))
+
+if sections:
+    st.success('Secciones: ' + ', '.join(sections))
+    labels = {}
+    st.caption('Etiqueta de la sección en los subtítulos (ej.: 1-1’)')
+    for i, k in enumerate(sections): labels[k] = st.text_input(k, f'{i+1}-{i+1}’', key=f'lab{k}')
+    st.subheader('4. Revisar tipo de falla')
+    if st.session_state.get('rows_for') != sorted(sections):
+        st.session_state.rows = process.propose(sections); st.session_state.rows_for = sorted(sections)
+    df = st.data_editor(pd.DataFrame(st.session_state.rows), disabled=[c for c in st.session_state.rows[0] if c != 'tipo'],
+                        column_config={'tipo': st.column_config.SelectboxColumn('tipo', options=['local', 'intermedio', 'global'])})
+    if st.button('Generar anexo (.docx)'):
+        tpl = os.path.join(DEF, 'Plantilla_Operacion.docx' if tipo == 'Operación' else 'Plantilla_Cierre.docx')
+        w = tempfile.mkdtemp(dir=W)
+        if up_t: tpl = os.path.join(w, 't.docx'); open(tpl, 'wb').write(up_t.getvalue())
+        mx = os.path.join(DEF, 'Materiales.xlsx')
+        if up_m: mx = os.path.join(w, 'm.xlsx'); open(mx, 'wb').write(up_m.getvalue())
+        cases = process.build_cases(sections, df.to_dict('records'), labels)
+        out = os.path.join(w, 'anexo.docx')
+        with st.spinner('Generando…'):
+            rep = anexgen.generate(tpl, mx, cases, titulo, out, work=w, log=lambda m: None)
+        st.success(f"{rep['paginas']} páginas para {rep['casos']} casos")
+        if rep.get('aviso'): st.warning(rep['aviso'])
+        st.download_button('Descargar .docx', open(out, 'rb').read(), 'Anexo.docx')
+        if rep.get('pdf') and os.path.exists(rep['pdf']): st.download_button('Descargar PDF de verificación', open(rep['pdf'], 'rb').read(), 'Anexo.pdf')
+else:
+    st.info('Sube el paquete .zip generado por el agente.')
