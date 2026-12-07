@@ -3,7 +3,7 @@ Uso (modo paquete, recomendado):  python agente.py            -> abre un selecto
                                   python agente.py --paquete A.slmd B.slmd
   Genera Paquete_Slide2.zip (datos + capturas) para subirlo a la web.
 Uso (modo servidor, opcional):  python agente.py --server https://TU-DOMINIO --code ABCD2345
-Requiere el Python de Rocscience (con Slide2Scripting) y pywinauto:  pip install pywinauto pillow
+Funciona con cualquier Python 3.9+ en Windows: instala solo lo que falte (Slide2Scripting, pywinauto, pillow).
 """
 import os, sys, re, json, time, glob, socket, argparse, uuid, urllib.request, urllib.error, traceback
 
@@ -53,6 +53,12 @@ def scan(folder):
 
 # ---------------------------------------------------------------- API de Slide2
 def start_servers():
+    try: import Slide2Scripting
+    except ImportError:
+        import subprocess
+        say('Instalando Slide2Scripting (solo la primera vez)…')
+        subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'Slide2Scripting'])
+        import importlib; importlib.invalidate_caches()
     from Slide2Scripting.Slide2Interpreter import Slide2Interpreter
     from Slide2Scripting.Slide2Modeler import Slide2Modeler
     if not port_open(A.interpret_port): Slide2Interpreter.startApplication(port=A.interpret_port)
