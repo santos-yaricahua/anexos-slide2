@@ -16,6 +16,24 @@ P.add_argument('--dryrun', help='sin servidor: procesa el .slmd indicado y guard
 P.add_argument('--capture-only', action='store_true', help='con --dryrun: omite la lectura por API')
 P.add_argument('--no-capture', action='store_true', help='solo API, sin capturas')
 A = P.parse_args()
+
+def _asegurar_dependencias():
+    """Instala lo que falte y relanza el agente (pywin32 solo se carga bien en un proceso nuevo)."""
+    falta = []
+    for mod, pk in (('Slide2Scripting', 'Slide2Scripting'), ('win32api', 'pywin32'), ('comtypes', 'comtypes'),
+                    ('pywinauto', 'pywinauto'), ('PIL', 'pillow')):
+        try: __import__(mod)
+        except ImportError: falta.append(pk)
+    if not falta: return
+    if os.environ.get('AGENTE_REINTENTO'):
+        print('No se pudo instalar: ' + ', '.join(falta)); sys.exit(1)
+    import subprocess
+    print('Instalando componentes (solo la primera vez): ' + ', '.join(falta) + '…', flush=True)
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', *falta])
+    print('Reiniciando el agente…', flush=True)
+    sys.exit(subprocess.call([sys.executable] + sys.argv, env=dict(os.environ, AGENTE_REINTENTO='1')))
+
+_asegurar_dependencias()
 BASE = A.server.rstrip('/') + '/api/agent/' + A.code
 
 def call(path, data=None, files=None, method=None):
