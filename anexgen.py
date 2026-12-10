@@ -31,9 +31,45 @@ def axis_box(a):
         else: i += 1
     return L, int(best[1]), R, int(best[2])
 
+def _rulers_ok(a):
+    L, T, R, B = axis_box(a)
+    return (B - T) > 0.4 * a.shape[0] and (R - L) > 0.5 * a.shape[1]
+
+def plot_layout(a):
+    """Captura sin recuadro azul de reglas (otra versión/tema de Slide2): ubica el lienzo, el gráfico (con sus ejes
+    rotulados) y el símbolo sísmico. Devuelve dict(box=(l,t,r,b), symbol=(x0,y0,x1,y1)|None)."""
+    H, W = a.shape[:2]
+    dark = a.sum(2) < 500
+    cs, rs = dark.sum(0), dark.sum(1)
+    lc = [i for i in range(int(W * 0.1)) if cs[i] > 0.8 * H]
+    left = (max(lc) if lc else 0) + 2
+    tr = [i for i in range(int(H * 0.12)) if rs[i] > 0.9 * W]
+    top = (max(tr) if tr else 0) + 2
+    gray = (a.sum(2) < 750).sum(1)   # la franja inferior de la ventana puede ser gris claro
+    br = [i for i in range(int(H * 0.85), H) if gray[i] > 0.9 * W]
+    bottom = (min(br) if br else H) - 2
+    rc = [i for i in range(int(W * 0.95), W) if cs[i] > 0.9 * H]
+    right = (min(rc) if rc else W) - 2
+    inner = a[top:bottom, left:right].copy()
+    # símbolo sísmico: rojo oscuro arriba a la derecha (no es la línea roja de falla, que es rojo puro)
+    dr = (inner[..., 0] > 90) & (inner[..., 0] < 200) & (inner[..., 1] < 60) & (inner[..., 2] < 60)
+    ys, xs = np.where(dr[: int(inner.shape[0] * 0.3), int(inner.shape[1] * 0.8):])
+    sym = None
+    if len(xs) > 20:
+        x0, x1 = xs.min() + int(inner.shape[1] * 0.8), xs.max() + int(inner.shape[1] * 0.8)
+        y0, y1 = ys.min(), ys.max()
+        sym = (left + x0 - 6, top + y0 - 6, left + x1 + 8, top + y1 + 6)
+        inner[max(y0 - 8, 0):y1 + 9, max(x0 - 8, 0):x1 + 9] = 255
+    nonw = inner.sum(2) < 720
+    cols = np.where(nonw.sum(0) > 3)[0]; rows = np.where(nonw.sum(1) > 3)[0]
+    if len(cols) == 0 or len(rows) == 0: return dict(box=(left, top, right, bottom), symbol=sym)
+    box = (left + cols.min() - 10, top + rows.min() - 10, left + cols.max() + 12, top + rows.max() + 10)
+    return dict(box=(max(box[0], 0), max(box[1], 0), min(box[2], W), min(box[3], H)), symbol=sym)
+
 def crop_figure(path):
     """Recorta la captura para que se vean las reglas; ajusta el borde superior al contenido."""
     im = Image.open(path).convert('RGB'); a = np.array(im).astype(int)
+    if not _rulers_ok(a): return im.crop(plot_layout(a)['box'])
     L, T, R, B = axis_box(a)
     L0, T0, R0, B0 = max(L - 48, 0), max(T - 12, 0), min(R + 46, a.shape[1]), min(B + 26, a.shape[0])
     inner = a[T0 + 14:B0 - 30, L0 + 70:R0 - 60]
@@ -45,6 +81,9 @@ def crop_figure(path):
 def crop_symbol(path):
     """Recorta el símbolo sísmico (rojo) ubicado sobre el recuadro de reglas, arriba a la derecha."""
     im = Image.open(path).convert('RGB'); a = np.array(im).astype(int)
+    if not _rulers_ok(a):
+        sy = plot_layout(a)['symbol']
+        return im.crop(sy) if sy else None
     L, T, R, B = axis_box(a)
     sub = a[:T, R - 250:]
     dr = (sub[..., 0] > 100) & (sub[..., 1] < 60) & (sub[..., 2] < 60)
@@ -253,11 +292,14 @@ def slip_ratio_from_image(path):
     """Ancho horizontal de la línea roja de falla / ancho del terreno visible, medido en la captura.
     Devuelve None si no se detecta la línea roja."""
     a = np.array(Image.open(path).convert('RGB')).astype(int)
-    L, T, R, B = axis_box(a)
+    if _rulers_ok(a):
+        L, T, R, B = axis_box(a)
+    else:
+        L, T, R, B = plot_layout(a)['box']
     sub = a[T + 2:B - 2, L + 2:R - 2]
     red = (sub[..., 0] > 200) & (sub[..., 1] < 60) & (sub[..., 2] < 60)
     ys, xs = np.where(red)
-    if len(xs) < 50: return None
+    if len(xs) < 12: return None
     nonw = (sub.sum(2) < 700) & ~red
     cols = np.where(nonw.any(0))[0]
     if len(cols) < 2: return None
