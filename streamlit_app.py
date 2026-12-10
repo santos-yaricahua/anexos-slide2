@@ -50,7 +50,10 @@ if sections:
         st.session_state.rows = process.propose(sections); st.session_state.rows_for = sorted(sections)
     df = st.data_editor(pd.DataFrame(st.session_state.rows), disabled=[c for c in st.session_state.rows[0] if c != 'tipo'],
                         column_config={'tipo': st.column_config.SelectboxColumn('tipo', options=['local', 'intermedio', 'global'])})
-    if st.button('Generar anexo (.docx)'):
+    faltan = [r for r in st.session_state.rows if 'FALTA' in (r.get('aviso') or '')]
+    if faltan:
+        st.error(f'Faltan capturas en {len(faltan)} escenarios. Vuelve a ejecutar el agente (versión actual) y sube el paquete nuevo.')
+    if st.button('Generar anexo (.docx)', disabled=bool(faltan)):
         tpl = os.path.join(DEF, 'Plantilla_Operacion.docx' if tipo == 'Operación' else 'Plantilla_Cierre.docx')
         w = tempfile.mkdtemp(dir=W)
         if up_t: tpl = os.path.join(w, 't.docx'); open(tpl, 'wb').write(up_t.getvalue())

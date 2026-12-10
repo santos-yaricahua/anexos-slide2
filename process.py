@@ -2,22 +2,25 @@
 import os, re, json
 import anexgen
 
-def scen_key(name):
-    return 'M' if 'Master' in name else int(re.search(r'(\d+)', name).group(1))
+def _safe(n): return re.sub(r'[<>:"/\\|?*]', '_', n).strip()
+
+def tipo_por_nombre(scen):
+    n = scen.lower()
+    if 'global' in n: return 'global'
+    if re.search(r'(^|[^a-z])int', n) or 'interm' in n: return 'intermedio'
+    if 'local' in n: return 'local'
+    return None
 
 def img_path(img_dir, group, scen):
-    nm = f'{group} - ' + ('Master Scenario' if 'Master' in scen else scen) + '.png'
-    return os.path.join(img_dir, nm)
+    return os.path.join(img_dir, _safe(f'{group} - {scen}') + '.png')
 
 def pair_scenarios(data):
     """data: lista de dicts (group, scen, fs, kh, ...). Grupo con kh==0 -> estático, kh>0 -> pseudoestático."""
     by = {}
     for d in data:
         by.setdefault(d['scen'], {})['pseudo' if (d.get('kh') or 0) > 0 else 'static'] = d
-    out = []
-    for scen, v in by.items():
-        if 'static' in v and 'pseudo' in v: out.append((scen, v['static'], v['pseudo']))
-    return sorted(out, key=lambda t: 0 if scen_key(t[0]) == 'M' else scen_key(t[0]))
+    out = [(scen, v['static'], v['pseudo']) for scen, v in by.items() if 'static' in v and 'pseudo' in v]
+    return sorted(out, key=lambda t: 0 if 'Master' in t[0] else 1)  # Master primero; el resto en el orden del modelo
 
 def propose(sections):
     """sections: {nombre: {data:[...], img_dir:str}}. Devuelve filas editables con el tipo de falla propuesto."""
@@ -28,8 +31,8 @@ def propose(sections):
             r = anexgen.slip_ratio_from_image(f) if os.path.exists(f) else None
             rows.append(dict(seccion=sname, escenario=scen, fs_estatico=round(st['fs'], 2), fs_pseudo=round(ps['fs'], 2),
                              ks=round(ps['kh'], 3), razon=None if r is None else round(r, 3),
-                             tipo=('local' if r is None else anexgen.classify_failure(r)),
-                             aviso='sin línea roja detectable' if r is None else ''))
+                             tipo=(tipo_por_nombre(scen) or ('local' if r is None else anexgen.classify_failure(r))),
+                             aviso=('' if os.path.exists(f) else 'FALTA la captura') if r is None and not os.path.exists(f) else ('sin línea roja detectable' if r is None else '')))
     return rows
 
 def build_cases(sections, rows, labels=None):

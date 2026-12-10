@@ -117,7 +117,9 @@ def ajustar_vista(main, w):
         w.type_keys('{F2}')
     time.sleep(1.0)
 
-def capture_all(outdir):
+def _safe(n): return re.sub(r'[<>:"/\\|?*]', '_', n).strip()
+
+def capture_all(outdir, data=None):
     """Recorre las ventanas de escenario de Slide2 Interpret y guarda 'Group N - Scenario M.png'."""
     try:
         from pywinauto import Desktop
@@ -137,17 +139,27 @@ def capture_all(outdir):
     main, wins = best
     main.set_focus()
     say(f'{len(wins)} ventanas de escenario encontradas')
+    if data and len(wins) < len({(d['group'], d['scen']) for d in data}): say('AVISO: hay menos ventanas que escenarios; abre todos los escenarios en Slide2 Interpret')
     saved = []; done = set()
+    names = sorted({f"{d['group']} - {d['scen']}" for d in (data or [])}, key=len, reverse=True)
     for w in wins:
-        m = re.search(r'(Group \d+ - (?:Master Scenario|Scenario \d+))', w.window_text())
-        if not m or m.group(1) in done: continue
-        done.add(m.group(1))
+        t = w.window_text() or ''
+        key = next((n for n in names if n in t), None)
+        if key is None:
+            m0 = re.search(r'(Group \d+ - (?:Master Scenario|Scenario \d+))', t)
+            key = m0.group(1) if m0 else None
+        if not key or key in done:
+            if not key: say('Ventana sin identificar: ' + t[:90])
+            continue
+        class m: pass
+        m.group = lambda i, k=key: k
+        done.add(key)
         try: w.maximize()
         except Exception: pass
         time.sleep(0.4)
         try: ajustar_vista(main, w)
         except Exception as e: say('vista: ' + repr(e)[:150])
-        img = w.capture_as_image(); fp = os.path.join(outdir, m.group(1) + '.png'); img.save(fp); saved.append(fp)
+        img = w.capture_as_image(); fp = os.path.join(outdir, _safe(m.group(1)) + '.png'); img.save(fp); saved.append(fp)
     return saved
 
 def run(cmd):
@@ -161,7 +173,7 @@ def run(cmd):
         if not A.no_capture:
             say(f'Capturando {name}…')
             tmp = os.path.join(os.path.dirname(os.path.abspath(slmd)), 'capturas_' + name) if A.dryrun else os.path.join(os.environ.get('TEMP', '.'), 'anexos_caps', name)
-            for fp in capture_all(tmp):
+            for fp in capture_all(tmp, data):
                 call(f'/section/{name}/image', files={'file': (os.path.basename(fp), open(fp, 'rb').read())})
         say(f'{name}: listo')
     call('/done', {'cmd_id': cmd['id']})
@@ -179,7 +191,7 @@ def paquete(files):
             z.writestr(f'{name}/data.json', json.dumps(data))
             if not A.no_capture:
                 say(f'Capturando {name}…')
-                for fp in capture_all(os.path.join(tmpb, name)): z.write(fp, f'{name}/img/' + os.path.basename(fp))
+                for fp in capture_all(os.path.join(tmpb, name), data): z.write(fp, f'{name}/img/' + os.path.basename(fp))
             say(f'{name}: listo')
     say('PAQUETE LISTO: ' + out); return out
 
