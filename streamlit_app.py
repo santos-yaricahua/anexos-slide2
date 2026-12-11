@@ -46,8 +46,11 @@ if sections:
     st.caption('Etiqueta de la sección en los subtítulos (ej.: 1-1’)')
     for i, k in enumerate(sections): labels[k] = st.text_input(k, f'{i+1}-{i+1}’', key=f'lab{k}')
     st.subheader('4. Revisar tipo de falla')
-    if st.session_state.get('rows_for') != sorted(sections):
-        st.session_state.rows = process.propose(sections); st.session_state.rows_for = sorted(sections)
+    color = st.radio('Color de la línea de falla en tus capturas', ['Automático', 'Rojo', 'Azul', 'Negro'], horizontal=True,
+                     help='Solo afecta a la medición que propone el tipo de falla cuando el nombre del escenario no lo indica (Global / Int / Local).')
+    key = (tuple(sorted(sections)), color)
+    if st.session_state.get('rows_for') != key:
+        st.session_state.rows = process.propose(sections, color.lower() if color != 'Automático' else 'auto'); st.session_state.rows_for = key
     df = st.data_editor(pd.DataFrame(st.session_state.rows), disabled=[c for c in st.session_state.rows[0] if c != 'tipo'],
                         column_config={'tipo': st.column_config.SelectboxColumn('tipo', options=['local', 'intermedio', 'global'])})
     faltan = [r for r in st.session_state.rows if 'FALTA' in (r.get('aviso') or '')]

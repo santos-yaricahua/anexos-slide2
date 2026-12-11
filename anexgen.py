@@ -288,19 +288,43 @@ def classify_failure(ratio, t_local=0.07, t_global=0.27):
     local < 0.07 <= intermedio < 0.27 <= global."""
     return 'local' if ratio < t_local else ('intermedio' if ratio < t_global else 'global')
 
-def slip_ratio_from_image(path):
-    """Ancho horizontal de la línea roja de falla / ancho del terreno visible, medido en la captura.
-    Devuelve None si no se detecta la línea roja."""
+SLIP_COLORS = {'rojo': (255, 0, 0), 'azul': (0, 0, 255), 'negro': (0, 0, 0)}
+
+def _slip_pixels(sub, rgb, tol=70):
+    """Píxeles de la línea de falla del color dado. Para azul/negro (que también usan textos, ejes y contornos) se
+    conservan solo los que tienen relleno de material arriba y abajo y se elige el trazo conectado más ancho."""
+    from scipy import ndimage as ndi
+    d = np.abs(sub - np.array(rgb)).max(2)
+    m = d < tol
+    if rgb[0] > 200 and rgb[1] < 60 and rgb[2] < 60:      # rojo puro: no hay confusión posible
+        return m
+    white = sub.sum(2) > 740
+    keep = m & ~ndi.binary_dilation(white, iterations=4)     # textos, ejes y marcos están pegados a blanco; la línea de falla, no
+    lab, n = ndi.label(keep, structure=np.ones((3, 3)))
+    if n == 0: return keep
+    best, bw = 0, 0
+    for i, sl in enumerate(ndi.find_objects(lab), 1):
+        w = sl[1].stop - sl[1].start
+        if w > bw: best, bw = i, w
+    core = lab == best
+    return ndi.binary_dilation(core, iterations=14) & m      # recupera los extremos que tocan el borde del talud
+
+def slip_ratio_from_image(path, color='auto'):
+    """Ancho horizontal de la línea de falla / ancho del terreno visible, medido en la captura.
+    color: 'rojo' | 'azul' | 'negro' | 'auto' (prueba rojo y, si no hay, azul y negro). None si no se detecta."""
     a = np.array(Image.open(path).convert('RGB')).astype(int)
     if _rulers_ok(a):
         L, T, R, B = axis_box(a)
     else:
         L, T, R, B = plot_layout(a)['box']
     sub = a[T + 2:B - 2, L + 2:R - 2]
-    red = (sub[..., 0] > 200) & (sub[..., 1] < 60) & (sub[..., 2] < 60)
-    ys, xs = np.where(red)
-    if len(xs) < 12: return None
-    nonw = (sub.sum(2) < 700) & ~red
-    cols = np.where(nonw.any(0))[0]
-    if len(cols) < 2: return None
-    return float((xs.max() - xs.min()) / (cols.max() - cols.min()))
+    orden = ['rojo', 'azul', 'negro'] if color == 'auto' else [color]
+    for c in orden:
+        m = _slip_pixels(sub, SLIP_COLORS[c])
+        ys, xs = np.where(m)
+        if len(xs) < 12: continue
+        nonw = (sub.sum(2) < 700) & ~m
+        cols = np.where(nonw.any(0))[0]
+        if len(cols) < 2: continue
+        return float((xs.max() - xs.min()) / (cols.max() - cols.min()))
+    return None

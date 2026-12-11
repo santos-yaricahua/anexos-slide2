@@ -22,13 +22,13 @@ def pair_scenarios(data):
     out = [(scen, v['static'], v['pseudo']) for scen, v in by.items() if 'static' in v and 'pseudo' in v]
     return sorted(out, key=lambda t: 0 if 'Master' in t[0] else 1)  # Master primero; el resto en el orden del modelo
 
-def propose(sections):
+def propose(sections, color='auto'):
     """sections: {nombre: {data:[...], img_dir:str}}. Devuelve filas editables con el tipo de falla propuesto."""
     rows = []
     for sname, s in sections.items():
         for scen, st, ps in pair_scenarios(s['data']):
             f = img_path(s['img_dir'], st['group'], st['scen'])
-            r = anexgen.slip_ratio_from_image(f) if os.path.exists(f) else None
+            r = anexgen.slip_ratio_from_image(f, color) if os.path.exists(f) else None
             rows.append(dict(seccion=sname, escenario=scen, fs_estatico=round(st['fs'], 2), fs_pseudo=round(ps['fs'], 2),
                              ks=round(ps['kh'], 3), razon=None if r is None else round(r, 3),
                              tipo=(tipo_por_nombre(scen) or ('local' if r is None else anexgen.classify_failure(r))),
