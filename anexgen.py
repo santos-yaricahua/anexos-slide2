@@ -50,8 +50,9 @@ def _axes_box(a, sym):
     cx0, cx1, cy0, cy1 = int(cn.min()), int(cn.max()), int(rn.min()) + 48, int(rn.max()) + 48
     dark = a2.sum(2) < 200
     # eje inferior: fila oscura más larga justo bajo el dibujo
-    rr = range(cy1, min(cy1 + 45, H))
-    cnt = [dark[y, cx0:cx1].sum() for y in rr]
+    rr = range(max(cy1 - 4, 0), min(cy1 + 45, H))
+    dk2 = a2.sum(2) < 420
+    cnt = [dk2[y, cx0:cx1].sum() for y in rr]
     if not cnt or max(cnt) < 0.6 * (cx1 - cx0): return None
     yax = list(rr)[int(np.argmax(cnt))]
     cc = range(max(cx0 - 45, 0), cx0 + 3)
