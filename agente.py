@@ -119,6 +119,11 @@ def ajustar_vista(main, w):
 
 def _safe(n): return re.sub(r'[<>:"/\\|?*]', '_', n).strip()
 
+def _txt(w):
+    """Texto de una ventana; algunas ventanas hijas devuelven longitudes inválidas y hacen fallar pywinauto."""
+    try: return w.window_text() or ''
+    except Exception: return ''
+
 def capture_all(outdir, data=None):
     """Recorre las ventanas de escenario de Slide2 Interpret y guarda 'Group N - Scenario M.png'."""
     try:
@@ -133,7 +138,7 @@ def capture_all(outdir, data=None):
     cands = Desktop(backend='win32').windows(title_re='.*Slide2 Interpret.*')
     best = None
     for c in cands:
-        ws = [w for w in c.descendants() if 'Spencer method' in (w.window_text() or '')]
+        ws = [w for w in c.descendants() if 'Spencer method' in _txt(w)]
         if best is None or len(ws) > len(best[1]): best = (c, ws)
     if best is None or not best[1]: raise RuntimeError('No hay ventanas de escenario abiertas en Slide2 Interpret')
     main, wins = best
@@ -143,7 +148,7 @@ def capture_all(outdir, data=None):
     saved = []; done = set()
     names = sorted({f"{d['group']} - {d['scen']}" for d in (data or [])}, key=len, reverse=True)
     for w in wins:
-        t = w.window_text() or ''
+        t = _txt(w)
         key = next((n for n in names if n in t), None)
         if key is None:
             m0 = re.search(r'(Group \d+ - (?:Master Scenario|Scenario \d+))', t)
