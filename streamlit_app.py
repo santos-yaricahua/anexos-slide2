@@ -51,18 +51,25 @@ if sections:
     key = (tuple(sorted(sections)), color)
     if st.session_state.get('rows_for') != key:
         st.session_state.rows = process.propose(sections, color.lower() if color != 'Automático' else 'auto'); st.session_state.rows_for = key
-    df = st.data_editor(pd.DataFrame(st.session_state.rows), disabled=[c for c in st.session_state.rows[0] if c != 'tipo'],
-                        column_config={'tipo': st.column_config.SelectboxColumn('tipo', options=['local', 'intermedio', 'global'])})
-    faltan = [r for r in st.session_state.rows if 'FALTA' in (r.get('aviso') or '')]
+    base = pd.DataFrame(st.session_state.rows)
+    base.insert(0, 'incluir', True)
+    st.caption('Marca en «incluir» los escenarios que irán al anexo (por ejemplo, desmarca el Master Scenario si no lo usas).')
+    df = st.data_editor(base, disabled=[c for c in base.columns if c not in ('tipo', 'incluir')], hide_index=True,
+                        column_config={'incluir': st.column_config.CheckboxColumn('incluir'),
+                                       'tipo': st.column_config.SelectboxColumn('tipo', options=['local', 'intermedio', 'global'])})
+    sel = df[df['incluir']].drop(columns='incluir')
+    st.caption(f'{len(sel)} de {len(df)} escenarios incluidos ({2 * len(sel)} páginas).')
+    faltan = [r for r in sel.to_dict('records') if 'FALTA' in (r.get('aviso') or '')]
     if faltan:
-        st.error(f'Faltan capturas en {len(faltan)} escenarios. Vuelve a ejecutar el agente (versión actual) y sube el paquete nuevo.')
-    if st.button('Generar anexo (.docx)', disabled=bool(faltan)):
+        st.error(f'Faltan capturas en {len(faltan)} escenarios incluidos. Vuelve a ejecutar el agente (versión actual) y sube el paquete nuevo.')
+    if sel.empty: st.warning('Marca al menos un escenario.')
+    if st.button('Generar anexo (.docx)', disabled=bool(faltan) or sel.empty):
         tpl = os.path.join(DEF, 'Plantilla_Operacion.docx' if tipo == 'Operación' else 'Plantilla_Cierre.docx')
         w = tempfile.mkdtemp(dir=W)
         if up_t: tpl = os.path.join(w, 't.docx'); open(tpl, 'wb').write(up_t.getvalue())
         mx = os.path.join(DEF, 'Materiales.xlsx')
         if up_m: mx = os.path.join(w, 'm.xlsx'); open(mx, 'wb').write(up_m.getvalue())
-        cases = process.build_cases(sections, df.to_dict('records'), labels)
+        cases = process.build_cases(sections, sel.to_dict('records'), labels)
         out = os.path.join(w, 'anexo.docx')
         with st.spinner('Generando…'):
             rep = anexgen.generate(tpl, mx, cases, titulo, out, work=w, log=lambda m: None)

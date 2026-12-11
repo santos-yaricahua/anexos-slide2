@@ -2,6 +2,7 @@
 import copy, io, os, re, subprocess, tempfile, shutil
 import numpy as np
 from PIL import Image
+from scipy import ndimage as ndi
 import openpyxl
 from docx import Document
 from docx.shared import Emu, Pt
@@ -35,6 +36,38 @@ def _rulers_ok(a):
     L, T, R, B = axis_box(a)
     return (B - T) > 0.4 * a.shape[0] and (R - L) > 0.5 * a.shape[1]
 
+def _axes_box(a, sym):
+    """Capturas con barra de herramientas y reglas externas de Slide2: ubica el dibujo por sus colores y
+    por sus ejes (línea negra a la izquierda y abajo) y devuelve el recuadro con las etiquetas de los ejes."""
+    H, W = a.shape[:2]
+    a2 = a.copy()
+    if sym: a2[sym[1]:sym[3], sym[0]:sym[2]] = 255
+    reg = a2[48:int(H * 0.95), :int(W * 0.985)]
+    sat = (reg.max(2) - reg.min(2)) > 60
+    sat = ndi.binary_opening(sat, structure=np.ones((5, 5)))
+    cn, rn = np.where(sat.sum(0) > 2)[0], np.where(sat.sum(1) > 2)[0]
+    if len(cn) < 50 or len(rn) < 50: return None
+    cx0, cx1, cy0, cy1 = int(cn.min()), int(cn.max()), int(rn.min()) + 48, int(rn.max()) + 48
+    dark = a2.sum(2) < 200
+    # eje inferior: fila oscura más larga justo bajo el dibujo
+    rr = range(cy1, min(cy1 + 45, H))
+    cnt = [dark[y, cx0:cx1].sum() for y in rr]
+    if not cnt or max(cnt) < 0.6 * (cx1 - cx0): return None
+    yax = list(rr)[int(np.argmax(cnt))]
+    cc = range(max(cx0 - 45, 0), cx0 + 3)
+    cnt = [dark[cy0:cy1, x].sum() for x in cc]
+    if max(cnt) < 0.5 * (cy1 - cy0): return None
+    xax = list(cc)[int(np.argmax(cnt))]
+    pre = (a2[48:cy0, xax + 3:cx1].sum(2) < 650).sum(1)
+    up = np.where(pre > 2)[0]
+    if len(up): cy0 = min(cy0, 48 + int(up.min()) - 0)
+    nonw = a2.sum(2) < 650
+    zone = nonw[yax + 2:min(yax + 60, H), xax:]
+    zc = np.where(zone.sum(0) > 1)[0]; zr = np.where(zone.sum(1) > 1)[0]
+    right = xax + (zc.max() if len(zc) else cx1 - xax) + 8
+    bottom = yax + 2 + (zr.max() if len(zr) else 20) + 8
+    return (max(xax - 62, 15), max(cy0 - 12, 0), min(max(right, cx1 + 20), cx1 + 40, W), min(bottom, H))
+
 def plot_layout(a):
     """Captura sin recuadro azul de reglas (otra versión/tema de Slide2): ubica el lienzo, el gráfico (con sus ejes
     rotulados) y el símbolo sísmico. Devuelve dict(box=(l,t,r,b), symbol=(x0,y0,x1,y1)|None)."""
@@ -60,6 +93,8 @@ def plot_layout(a):
         y0, y1 = ys.min(), ys.max()
         sym = (left + x0 - 6, top + y0 - 6, left + x1 + 8, top + y1 + 6)
         inner[max(y0 - 8, 0):y1 + 9, max(x0 - 8, 0):x1 + 9] = 255
+    ax = _axes_box(a, sym)
+    if ax: return dict(box=ax, symbol=sym)
     nonw = inner.sum(2) < 720
     cols = np.where(nonw.sum(0) > 3)[0]; rows = np.where(nonw.sum(1) > 3)[0]
     if len(cols) == 0 or len(rows) == 0: return dict(box=(left, top, right, bottom), symbol=sym)
