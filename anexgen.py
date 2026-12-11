@@ -67,7 +67,10 @@ def _axes_box(a, sym):
     zc = np.where(zone.sum(0) > 1)[0]; zr = np.where(zone.sum(1) > 1)[0]
     right = xax + (zc.max() if len(zc) else cx1 - xax) + 8
     bottom = yax + 2 + (zr.max() if len(zr) else 20) + 8
-    return (max(xax - 62, 15), max(cy0 - 12, 0), min(max(right, cx1 + 20), cx1 + 40, W), min(bottom, H))
+    colh = (a2[48:int(H * 0.95), :max(xax - 15, 1)].sum(2) < 560).sum(0)
+    outer = np.where(colh > 0.5 * (int(H * 0.95) - 48))[0]
+    left = max(xax - 62, 15, (int(outer.max()) + 4) if len(outer) else 0)
+    return (left, max(cy0 - 12, 0), min(max(right, cx1 + 20), cx1 + 40, W), min(bottom, H))
 
 def plot_layout(a):
     """Captura sin recuadro azul de reglas (otra versión/tema de Slide2): ubica el lienzo, el gráfico (con sus ejes
