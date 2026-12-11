@@ -27,6 +27,7 @@ with c1:
 with c2:
     mat_opt = st.radio('Tabla de materiales', ['Anddes (por defecto)', 'Subir otra'], horizontal=True)
     up_m = st.file_uploader('Materiales .xlsx', type='xlsx') if mat_opt == 'Subir otra' else None
+    up_m2 = st.file_uploader('2.ª tabla de materiales (opcional, p. ej. análisis post sismo)', type='xlsx')
 titulo = st.text_input('Título del anexo', 'Análisis de estabilidad de taludes')
 
 st.subheader('3. Paquete del agente')
@@ -53,11 +54,14 @@ if sections:
         st.session_state.rows = process.propose(sections, color.lower() if color != 'Automático' else 'auto'); st.session_state.rows_for = key
     base = pd.DataFrame(st.session_state.rows)
     base.insert(0, 'incluir', True)
+    base['tabla'] = 'Tabla 1'
     st.caption('Marca en «incluir» los escenarios que irán al anexo (por ejemplo, desmarca el Master Scenario si no lo usas).')
-    df = st.data_editor(base, disabled=[c for c in base.columns if c not in ('tipo', 'incluir')], hide_index=True,
+    df = st.data_editor(base, disabled=[c for c in base.columns if c not in ('tipo', 'incluir', 'tabla')], hide_index=True,
                         column_config={'incluir': st.column_config.CheckboxColumn('incluir'),
+                                       'tabla': st.column_config.SelectboxColumn('tabla', options=['Tabla 1', 'Tabla 2'], help='Tabla de materiales que lleva este escenario (estático y pseudoestático)'),
                                        'tipo': st.column_config.SelectboxColumn('tipo', options=['local', 'intermedio', 'global'])})
     sel = df[df['incluir']].drop(columns='incluir')
+    if not up_m2 and (sel['tabla'] == 'Tabla 2').any(): st.warning('Hay escenarios con «Tabla 2» pero no subiste la 2.ª tabla de materiales (arriba, en Formatos): usarán la Tabla 1.')
     st.caption(f'{len(sel)} de {len(df)} escenarios incluidos ({2 * len(sel)} páginas).')
     faltan = [r for r in sel.to_dict('records') if 'FALTA' in (r.get('aviso') or '')]
     if faltan:
@@ -69,10 +73,12 @@ if sections:
         if up_t: tpl = os.path.join(w, 't.docx'); open(tpl, 'wb').write(up_t.getvalue())
         mx = os.path.join(DEF, 'Materiales.xlsx')
         if up_m: mx = os.path.join(w, 'm.xlsx'); open(mx, 'wb').write(up_m.getvalue())
+        mx2 = None
+        if up_m2: mx2 = os.path.join(w, 'm2.xlsx'); open(mx2, 'wb').write(up_m2.getvalue())
         cases = process.build_cases(sections, sel.to_dict('records'), labels)
         out = os.path.join(w, 'anexo.docx')
         with st.spinner('Generando…'):
-            rep = anexgen.generate(tpl, mx, cases, titulo, out, work=w, log=lambda m: None)
+            rep = anexgen.generate(tpl, mx, cases, titulo, out, work=w, log=lambda m: None, materials2_xlsx=mx2)
         st.success(f"{rep['paginas']} páginas para {rep['casos']} casos")
         if rep.get('aviso'): st.warning(rep['aviso'])
         st.download_button('Descargar .docx', open(out, 'rb').read(), 'Anexo.docx')

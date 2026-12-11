@@ -45,8 +45,9 @@ def build_cases(sections, rows, labels=None):
         pair = {x[0]: x for x in pair_scenarios(s['data'])}[r['escenario']]
         _, st, ps = pair
         base = f'Sección de análisis {lab} - Falla circular del talud {t} {n}'
-        cases.append(dict(img=img_path(s['img_dir'], st['group'], st['scen']), pseudo=False,
+        mt = 2 if str(r.get('tabla', '')).strip().endswith('2') else 1
+        cases.append(dict(img=img_path(s['img_dir'], st['group'], st['scen']), pseudo=False, mat=mt,
                           subtitle=f"{base} - Análisis estático - F.S. = {st['fs']:.2f}"))
-        cases.append(dict(img=img_path(s['img_dir'], ps['group'], ps['scen']), pseudo=True,
+        cases.append(dict(img=img_path(s['img_dir'], ps['group'], ps['scen']), pseudo=True, mat=mt,
                           subtitle=f"{base} - Análisis pseudoestático - ks = {ps['kh']:g} - F.S. = {ps['fs']:.2f}"))
     return cases

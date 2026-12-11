@@ -267,10 +267,11 @@ def to_pdf(docx_path, outdir):
     return os.path.join(outdir, os.path.splitext(os.path.basename(docx_path))[0] + '.pdf')
 
 def generate(template, materials_xlsx, cases, title, out_path, work=None, sym_height_in=0.44,
-             min_scale=0.6, log=print):
+             min_scale=0.6, log=print, materials2_xlsx=None):
     """cases: lista de dicts(img=ruta, subtitle=str, pseudo=bool). Devuelve dict con el informe de ajuste."""
     work = work or tempfile.mkdtemp()
-    mat = read_materials(materials_xlsx)
+    mats = {1: read_materials(materials_xlsx)}
+    if materials2_xlsx: mats[2] = read_materials(materials2_xlsx)
     body = measure_body(template, work)
     TITLE_H = 12.65 / 72; SPACER_H = 4.5 / 72
     SAFETY_IN = 0.30   # margen: Word reparte las líneas distinto a LibreOffice; evita que la figura salte de página
@@ -279,11 +280,14 @@ def generate(template, materials_xlsx, cases, title, out_path, work=None, sym_he
     syms = [crop_symbol(c['img']) if c.get('pseudo') else None for c in cases]
     nat_h = W * max(f.height / f.width for f in figs)   # alto de la figura a ancho completo
     tscale = None
-    for ts in (1.0, 0.85, 0.7):                          # primero se compacta la tabla
-        tbl_xml, tbl_h = table_xml(mat, ts); tbl_h *= 1.08
-        base_h = body['height_in'] - (TITLE_H * 2 + SPACER_H * 2 + tbl_h)
+    for ts in (1.0, 0.85, 0.7):                          # primero se compacta la tabla (la más alta manda)
+        tx, th, bh = {}, {}, {}
+        for k, m_ in mats.items():
+            tx[k], th[k] = table_xml(m_, ts); th[k] *= 1.08
+            bh[k] = body['height_in'] - (TITLE_H * 2 + SPACER_H * 2 + th[k])
         tscale = ts
-        if base_h - 0.06 - SAFETY_IN >= 0.85 * nat_h: break
+        if all(bh[k] - 0.06 - SAFETY_IN >= 0.85 * nat_h for k in mats): break
+    tbl_h = max(th.values())
     shrink = 1.0; report = {}
     for attempt in range(8):
         d = open_template(template)
@@ -292,7 +296,8 @@ def generate(template, materials_xlsx, cases, title, out_path, work=None, sym_he
             _para(d, title, bold=True, page_break=(i > 0))
             _para(d, c['subtitle'])
             _para(d, size=4.5)
-            d.element.body.insert(len(d.element.body) - 1, parse_xml(tbl_xml))
+            tk = c.get('mat', 1) if c.get('mat', 1) in mats else 1
+            d.element.body.insert(len(d.element.body) - 1, parse_xml(tx[tk]))
             if c.get('pseudo') and syms[i] is not None:
                 sp = _para(d, size=4.5)
                 sy = syms[i]; h = int(sym_height_in * EMU); w = int(h * sy.width / sy.height)
@@ -301,7 +306,7 @@ def generate(template, materials_xlsx, cases, title, out_path, work=None, sym_he
                 _anchor_from_inline(run, W * EMU * 0.93 - w, -0.10 * EMU)
             else:
                 _para(d, size=4.5)
-            maxh = (base_h - 0.06 - SAFETY_IN) * shrink
+            maxh = (bh[tk] - 0.06 - SAFETY_IN) * shrink
             cx = W; cy = cx * im.height / im.width
             if cy > maxh: cy = maxh; cx = cy * im.width / im.height
             fp = _para(d, before=0)
